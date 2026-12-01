@@ -12,6 +12,12 @@ export const canManageContent: Access = ({ req }) =>
 export const canManageContentField: FieldAccess = ({ req }) =>
   req.user?.isActive !== false && (req.user?.role === 'admin' || req.user?.role === 'editor')
 
+export const isActiveContentManager = (user: {
+  isActive?: boolean | null
+  role?: string | null
+} | null | undefined) =>
+  user?.isActive !== false && (user?.role === 'admin' || user?.role === 'editor')
+
 export const canSetAuthor: FieldAccess = ({ req }) =>
   req.user?.role === 'admin' && req.user?.isActive !== false
 

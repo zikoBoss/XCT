@@ -72,6 +72,7 @@ export interface Config {
     news: News;
     projects: Project;
     hubs: Hub;
+    'publication-registry': PublicationRegistry;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -84,6 +85,7 @@ export interface Config {
     news: NewsSelect<false> | NewsSelect<true>;
     projects: ProjectsSelect<false> | ProjectsSelect<true>;
     hubs: HubsSelect<false> | HubsSelect<true>;
+    'publication-registry': PublicationRegistrySelect<false> | PublicationRegistrySelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -92,14 +94,14 @@ export interface Config {
   db: {
     defaultIDType: number;
   };
-  fallbackLocale: null;
+  fallbackLocale: ('false' | 'none' | 'null') | false | null | ('en' | 'ar') | ('en' | 'ar')[];
   globals: {
     home: Home;
   };
   globalsSelect: {
     home: HomeSelect<false> | HomeSelect<true>;
   };
-  locale: null;
+  locale: 'en' | 'ar';
   widgets: {
     collections: CollectionsWidget;
   };
@@ -301,6 +303,22 @@ export interface Hub {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "publication-registry".
+ */
+export interface PublicationRegistry {
+  id: number;
+  collection: 'news' | 'projects' | 'hubs' | 'home';
+  documentID: string;
+  locale: 'en' | 'ar';
+  publishedVersionID?: string | null;
+  publishedAt?: string | null;
+  draftVersionID?: string | null;
+  draftUpdatedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -342,6 +360,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'hubs';
         value: number | Hub;
+      } | null)
+    | ({
+        relationTo: 'publication-registry';
+        value: number | PublicationRegistry;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -513,6 +535,21 @@ export interface HubsSelect<T extends boolean = true> {
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "publication-registry_select".
+ */
+export interface PublicationRegistrySelect<T extends boolean = true> {
+  collection?: T;
+  documentID?: T;
+  locale?: T;
+  publishedVersionID?: T;
+  publishedAt?: T;
+  draftVersionID?: T;
+  draftUpdatedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

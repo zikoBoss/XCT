@@ -2,19 +2,45 @@ import type { GlobalConfig } from 'payload'
 import { Forbidden } from 'payload'
 import { lockHomeMediaReferences } from '../access/media'
 import { canManageContent, canManageContentField, isAdminField } from '../access/roles'
+import {
+  guardGlobalPublicationChange,
+  guardGlobalPublicationOperation,
+  lockHomePublication,
+  isPublicationServiceContext,
+  pinPublishedHomeSnapshot,
+  readPublishedHome,
+  readPublishedHomeVersions,
+  restoreLegacyHomeLocalization,
+  syncGlobalDraftPublication,
+} from '../access/publication'
 
 export const Home: GlobalConfig = {
   slug: 'home',
+  admin: {
+    components: {
+      elements: {
+        PublishButton: '@/components/PublicationButtons#PublishLocaleButton',
+        UnpublishButton: '@/components/PublicationButtons#UnpublishLocaleButton',
+      },
+    },
+  },
   access: {
-    read: () => true,
-    readVersions: canManageContent,
+    read: readPublishedHome,
+    readVersions: readPublishedHomeVersions,
     update: canManageContent,
   },
   hooks: {
+    afterChange: [syncGlobalDraftPublication],
     beforeChange: [
+      lockHomePublication,
       lockHomeMediaReferences,
-      ({ data, originalDoc, req }) => {
-        if (req.user?.role !== 'editor' || req.user.isActive === false) {
+      guardGlobalPublicationChange,
+      ({ context, data, originalDoc, req }) => {
+        if (
+          req.user?.role !== 'editor' ||
+          req.user.isActive === false ||
+          isPublicationServiceContext(context)
+        ) {
           return data
         }
 
@@ -34,7 +60,9 @@ export const Home: GlobalConfig = {
       },
     ],
     beforeOperation: [
-      ({ args, operation, req }) => {
+      ({ args, context, operation, req }) => {
+        if (isPublicationServiceContext(context)) return
+
         if (
           operation === 'read' &&
           args?.draft === true &&
@@ -45,7 +73,7 @@ export const Home: GlobalConfig = {
         }
 
         if (operation === 'update' && req.user?.role === 'editor') {
-          if (args?.draft !== true) {
+          if (args?.draft === false) {
             throw new Forbidden(req.t)
           }
 
@@ -59,7 +87,10 @@ export const Home: GlobalConfig = {
           }
         }
       },
+      guardGlobalPublicationOperation,
     ],
+    beforeRead: [restoreLegacyHomeLocalization],
+    afterRead: [pinPublishedHomeSnapshot],
   },
   versions: {
     drafts: true,
@@ -68,6 +99,7 @@ export const Home: GlobalConfig = {
     {
       name: 'hero',
       type: 'group',
+      localized: true,
       access: {
         update: canManageContentField,
       },
@@ -157,6 +189,7 @@ export const Home: GlobalConfig = {
     {
       name: 'seo',
       type: 'group',
+      localized: true,
       access: {
         update: isAdminField,
       },

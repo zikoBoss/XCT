@@ -8,6 +8,12 @@ import {
   type GlobalBeforeChangeHook,
   type PayloadRequest,
 } from 'payload'
+import {
+  findCollectionVersionByID,
+  findHomeVersionByID,
+  findPublicationRows,
+  findPublishedPublicationRows,
+} from './publication'
 
 type MediaID = number | string
 type MediaReferenceCollection = 'news' | 'projects' | 'hubs'
@@ -49,7 +55,7 @@ const normalizedMediaIDs = (values: unknown[]) =>
     return numericID
   })
 
-const lockMediaIDs = async (req: PayloadRequest, values: unknown[]) => {
+export const lockMediaIDs = async (req: PayloadRequest, values: unknown[]) => {
   const ids = normalizedMediaIDs(values).sort((a, b) => a - b)
   if (ids.length === 0) return
 
@@ -146,6 +152,18 @@ export const lockHomeMediaReferences: GlobalBeforeChangeHook = async ({
 
 const collectMediaIDs = async (req: PayloadRequest) => {
   const ids = new Set<MediaID>()
+  const [newsRegistry, projectRegistry, hubRegistry, homeRegistry] = await Promise.all([
+    findPublicationRows(req, 'news'),
+    findPublicationRows(req, 'projects'),
+    findPublicationRows(req, 'hubs'),
+    findPublicationRows(req, 'home', 'home'),
+  ])
+  const registeredIDs = {
+    news: new Set(newsRegistry.map(({ documentID }) => documentID)),
+    projects: new Set(projectRegistry.map(({ documentID }) => documentID)),
+    hubs: new Set(hubRegistry.map(({ documentID }) => documentID)),
+  }
+
   let page = 1
   let hasNextPage = true
 
@@ -191,17 +209,23 @@ const collectMediaIDs = async (req: PayloadRequest) => {
         : null
 
     for (const doc of news.docs) {
-      relationIDs(doc.cover).forEach((id) => ids.add(id))
+      if (!registeredIDs.news.has(String(doc.id))) {
+        relationIDs(doc.cover).forEach((id) => ids.add(id))
+      }
     }
     for (const doc of projects.docs) {
-      relationIDs(doc.cover).forEach((id) => ids.add(id))
-      relationIDs(doc.gallery).forEach((id) => ids.add(id))
+      if (!registeredIDs.projects.has(String(doc.id))) {
+        relationIDs(doc.cover).forEach((id) => ids.add(id))
+        relationIDs(doc.gallery).forEach((id) => ids.add(id))
+      }
     }
     for (const doc of hubs.docs) {
-      relationIDs(doc.image).forEach((id) => ids.add(id))
+      if (!registeredIDs.hubs.has(String(doc.id))) {
+        relationIDs(doc.image).forEach((id) => ids.add(id))
+      }
     }
 
-    if (home?._status === 'published') {
+    if (homeRegistry.length === 0 && home?._status === 'published') {
       const homeData = home as unknown as {
         hero?: { image?: unknown }
         seo?: { image?: unknown }
@@ -214,39 +238,46 @@ const collectMediaIDs = async (req: PayloadRequest) => {
     page += 1
   }
 
+  for (const collection of ['news', 'projects', 'hubs'] as const) {
+    const rows = await findPublishedPublicationRows(req, collection)
+    for (const row of rows) {
+      if (!row.publishedVersionID) continue
+      const version = await findCollectionVersionByID(
+        req,
+        collection,
+        row.documentID,
+        row.locale as 'en' | 'ar',
+        row.publishedVersionID,
+      )
+      if (!version || version.version?._status !== 'published') continue
+      const data = version.version as unknown as Record<string, unknown>
+      const fields =
+        collection === 'news'
+          ? ['cover']
+          : collection === 'projects'
+            ? ['cover', 'gallery']
+            : ['image']
+      for (const field of fields) {
+        relationIDs(data[field]).forEach((id) => ids.add(id))
+      }
+    }
+  }
+
+  for (const row of await findPublishedPublicationRows(req, 'home')) {
+    if (!row.publishedVersionID) continue
+    const version = await findHomeVersionByID(
+      req,
+      row.locale as 'en' | 'ar',
+      row.publishedVersionID,
+    )
+    const versionData = version?.version as
+      | { hero?: { image?: unknown }; seo?: { image?: unknown } }
+      | undefined
+    relationIDs(versionData?.hero?.image).forEach((id) => ids.add(id))
+    relationIDs(versionData?.seo?.image).forEach((id) => ids.add(id))
+  }
+
   return [...ids]
-}
-
-const hasCollectionReference = async (
-  req: PayloadRequest,
-  collection: 'news' | 'projects' | 'hubs',
-  field: 'cover' | 'gallery' | 'image',
-  id: MediaID,
-  draft: boolean,
-  publishedOnly = false,
-) => {
-  const where = {
-    and: [
-      ...(publishedOnly ? [{ _status: { equals: 'published' as const } }] : []),
-      { [field]: { equals: id } },
-    ],
-  }
-  const options = {
-    depth: 0 as const,
-    draft,
-    limit: 1,
-    overrideAccess: true,
-    req,
-    where,
-  }
-
-  if (collection === 'news') {
-    return (await req.payload.find({ ...options, collection })).docs.length > 0
-  }
-  if (collection === 'projects') {
-    return (await req.payload.find({ ...options, collection })).docs.length > 0
-  }
-  return (await req.payload.find({ ...options, collection })).docs.length > 0
 }
 
 const hasHomeReference = async (
@@ -295,12 +326,100 @@ const hasHomeReference = async (
   return hasMediaID([homeData.hero?.image, homeData.seo?.image], id)
 }
 
+const hasLegacyPublishedCollectionReference = async (
+  req: PayloadRequest,
+  collection: 'news' | 'projects' | 'hubs',
+  field: 'cover' | 'gallery' | 'image',
+  id: MediaID,
+) => {
+  const [results, registryRows] = await Promise.all([
+    req.payload.find({
+      collection,
+      depth: 0,
+      draft: false,
+      limit: 1000,
+      overrideAccess: true,
+      req,
+      where: {
+        and: [{ _status: { equals: 'published' } }, { [field]: { equals: id } }],
+      },
+    }),
+    findPublicationRows(req, collection),
+  ])
+  const registeredEnglishIDs = new Set(
+    registryRows
+      .filter(({ locale }) => locale === 'en')
+      .map(({ documentID }) => documentID),
+  )
+  return results.docs.some((doc) => !registeredEnglishIDs.has(String(doc.id)))
+}
+
+const hasRegisteredMediaReference = async (
+  req: PayloadRequest,
+  id: MediaID,
+  includeDrafts = false,
+) => {
+  const collections = [
+    { collection: 'news' as const, fields: ['cover'] as const },
+    { collection: 'projects' as const, fields: ['cover', 'gallery'] as const },
+    { collection: 'hubs' as const, fields: ['image'] as const },
+  ]
+
+  for (const { collection, fields } of collections) {
+    const rows = includeDrafts
+      ? await findPublicationRows(req, collection)
+      : await findPublishedPublicationRows(req, collection)
+    for (const row of rows) {
+      const versionIDs = [
+        row.publishedVersionID,
+        ...(includeDrafts ? [row.draftVersionID] : []),
+      ].filter((versionID): versionID is string => Boolean(versionID))
+      for (const versionID of versionIDs) {
+        const version = await findCollectionVersionByID(
+          req,
+          collection,
+          row.documentID,
+          row.locale as 'en' | 'ar',
+          versionID,
+        )
+        if (!version || (!includeDrafts && version.version?._status !== 'published')) continue
+        const data = version.version as unknown as Record<string, unknown>
+        if (fields.some((field) => hasMediaID([data[field]], id))) return true
+      }
+    }
+  }
+
+  const homeRows = includeDrafts
+    ? await findPublicationRows(req, 'home', 'home')
+    : await findPublishedPublicationRows(req, 'home')
+  for (const row of homeRows) {
+    const versionIDs = [
+      row.publishedVersionID,
+      ...(includeDrafts ? [row.draftVersionID] : []),
+    ].filter((versionID): versionID is string => Boolean(versionID))
+    for (const versionID of versionIDs) {
+      const version = await findHomeVersionByID(
+        req,
+        row.locale as 'en' | 'ar',
+        versionID,
+      )
+      if (!version || (!includeDrafts && version.version?._status !== 'published')) continue
+      const versionData = version.version as
+        | { hero?: { image?: unknown }; seo?: { image?: unknown } }
+        | undefined
+      if (hasMediaID([versionData?.hero?.image, versionData?.seo?.image], id)) return true
+    }
+  }
+
+  return homeRows.length === 0 && hasHomeReference(req, id, false, true)
+}
+
 const isPublishedMediaReference = async (req: PayloadRequest, id: MediaID) => {
-  if (await hasCollectionReference(req, 'news', 'cover', id, false, true)) return true
-  if (await hasCollectionReference(req, 'projects', 'cover', id, false, true)) return true
-  if (await hasCollectionReference(req, 'projects', 'gallery', id, false, true)) return true
-  if (await hasCollectionReference(req, 'hubs', 'image', id, false, true)) return true
-  return hasHomeReference(req, id, false, true)
+  if (await hasRegisteredMediaReference(req, id)) return true
+  if (await hasLegacyPublishedCollectionReference(req, 'news', 'cover', id)) return true
+  if (await hasLegacyPublishedCollectionReference(req, 'projects', 'cover', id)) return true
+  if (await hasLegacyPublishedCollectionReference(req, 'projects', 'gallery', id)) return true
+  return hasLegacyPublishedCollectionReference(req, 'hubs', 'image', id)
 }
 
 export const readMedia: Access = async ({ data, id, req }) => {
@@ -362,6 +481,10 @@ const hasAnyCollectionReference = async (
 
 export const preventDeletingReferencedMedia: CollectionBeforeDeleteHook = async ({ id, req }) => {
   await lockMediaIDs(req, [id])
+
+  if (await hasRegisteredMediaReference(req, id, true)) {
+    throw new Forbidden(req.t)
+  }
 
   for (const draft of [false, true]) {
     if (

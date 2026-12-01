@@ -3,49 +3,77 @@ import {
   assignEditorAsAuthor,
   canManageContent,
   canSetAuthor,
-  readPublishedContent,
 } from '../access/roles'
 import { lockNewsMediaReferences, lockNewsMediaReferencesBeforeDelete } from '../access/media'
+import {
+  guardPublicationChange,
+  guardPublicationOperation,
+  lockPublicationDocument,
+  pinPublishedCollectionSnapshot,
+  readPublishedContent,
+  readPublishedNewsVersions,
+  removePublicationOnDelete,
+  syncDraftPublication,
+} from '../access/publication'
 
 export const News: CollectionConfig = {
   slug: 'news',
   admin: {
     useAsTitle: 'title',
     defaultColumns: ['title', 'category', '_status', 'publishedAt'],
+    components: {
+      edit: {
+        PublishButton: '@/components/PublicationButtons#PublishLocaleButton',
+        UnpublishButton: '@/components/PublicationButtons#UnpublishLocaleButton',
+      },
+    },
   },
   access: {
     create: canManageContent,
     delete: canManageContent,
     read: readPublishedContent,
+    readVersions: readPublishedNewsVersions,
     update: canManageContent,
   },
   versions: {
     drafts: true,
   },
   hooks: {
-    beforeChange: [lockNewsMediaReferences, assignEditorAsAuthor],
-    beforeDelete: [lockNewsMediaReferencesBeforeDelete],
+    beforeChange: [
+      guardPublicationChange,
+      lockPublicationDocument,
+      lockNewsMediaReferences,
+      assignEditorAsAuthor,
+    ],
+    beforeDelete: [removePublicationOnDelete('news'), lockNewsMediaReferencesBeforeDelete],
+    beforeOperation: [guardPublicationOperation],
+    beforeRead: [pinPublishedCollectionSnapshot],
+    afterChange: [syncDraftPublication],
   },
   fields: [
     {
       name: 'title',
       type: 'text',
       required: true,
+      localized: true,
     },
     {
       name: 'slug',
       type: 'text',
       required: true,
       unique: true,
+      localized: true,
     },
     {
       name: 'summary',
       type: 'textarea',
       required: true,
+      localized: true,
     },
     {
       name: 'content',
       type: 'richText',
+      localized: true,
     },
     {
       name: 'category',

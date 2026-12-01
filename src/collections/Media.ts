@@ -1,5 +1,6 @@
 import type { CollectionConfig } from 'payload'
 import { canManageContent, isAdmin } from '../access/roles'
+import { restoreLegacyMediaLocalization } from '../access/publication'
 import { preventDeletingReferencedMedia, readMedia } from '../access/media'
 
 export const Media: CollectionConfig = {
@@ -11,6 +12,7 @@ export const Media: CollectionConfig = {
     update: canManageContent,
   },
   hooks: {
+    beforeRead: [restoreLegacyMediaLocalization],
     beforeDelete: [preventDeletingReferencedMedia],
   },
   fields: [
@@ -18,6 +20,7 @@ export const Media: CollectionConfig = {
       name: 'alt',
       type: 'text',
       required: true,
+      localized: true,
     },
   ],
   upload: {

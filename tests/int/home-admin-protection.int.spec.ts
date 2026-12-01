@@ -1,6 +1,7 @@
-import { getPayload, type Payload, type TypedUser } from 'payload'
+import { createLocalReq, getPayload, type Payload, type TypedUser } from 'payload'
 import config from '@/payload.config'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { publishContentLocale } from '@/access/publicationService'
 
 describe('XCT Home and last-admin protection', () => {
   let payload: Payload
@@ -135,14 +136,13 @@ describe('XCT Home and last-admin protection', () => {
       }),
     ).rejects.toThrow()
 
-    await expect(
-      payload.updateGlobal({
-        slug: 'home',
-        data: { hero: { title: 'Direct publish attempt', summary: 'Denied' } },
-        user: editor,
-        overrideAccess: false,
-      }),
-    ).rejects.toThrow()
+    const savedAsDraft = await payload.updateGlobal({
+      slug: 'home',
+      data: { hero: { title: 'Direct publish attempt', summary: 'Saved as draft' } },
+      user: editor,
+      overrideAccess: false,
+    })
+    expect(savedAsDraft._status).toBe('draft')
 
     await expect(
       payload.findGlobal({
@@ -153,27 +153,36 @@ describe('XCT Home and last-admin protection', () => {
     ).rejects.toThrow()
   })
 
-  it('lets admins edit protected Home fields and publish', async () => {
+  it('lets admins edit protected Home fields and publish through the locale service', async () => {
     const updated = await payload.updateGlobal({
       slug: 'home',
       data: {
         hero: { title: 'Admin home', summary: 'Admin summary' },
         seo: { title: 'XCT SEO', description: 'Metadata for XCT' },
         displaySettings: { layout: 'compact', showNews: false },
-        _status: 'published',
       },
+      draft: true,
       user: admin,
       overrideAccess: false,
     })
 
     expect(updated.seo?.title).toBe('XCT SEO')
     expect(updated.displaySettings?.layout).toBe('compact')
-    expect(updated._status).toBe('published')
+
+    await publishContentLocale(await createLocalReq({ locale: 'en', user: admin }, payload), {
+      collection: 'home',
+      documentID: 'home',
+      locale: 'en',
+    })
 
     const publicHome = await payload.findGlobal({
       slug: 'home',
+      locale: 'en',
       overrideAccess: false,
     })
+    expect(publicHome.hero?.title).toBe('Admin home')
+    expect(publicHome.seo?.title).toBe('XCT SEO')
+    expect(publicHome.displaySettings?.layout).toBe('compact')
     expect(publicHome._status).toBe('published')
   })
 

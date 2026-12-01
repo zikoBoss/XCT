@@ -10,7 +10,9 @@ import { Media } from './collections/Media'
 import { News } from './collections/News'
 import { Projects } from './collections/Projects'
 import { Hubs } from './collections/Hubs'
+import { PublicationRegistry } from './collections/PublicationRegistry'
 import { Home } from './globals/Home'
+import { publicationEndpoints } from './access/publicationService'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -22,8 +24,18 @@ export default buildConfig({
       baseDir: path.resolve(dirname),
     },
   },
-  collections: [Users, Media, News, Projects, Hubs],
+  collections: [Users, Media, News, Projects, Hubs, PublicationRegistry],
   globals: [Home],
+  endpoints: publicationEndpoints,
+  localization: {
+    defaultLocale: 'en',
+    defaultLocalePublishOption: 'active',
+    fallback: false,
+    locales: [
+      { label: 'English', code: 'en', rtl: false },
+      { label: 'Arabic', code: 'ar', rtl: true },
+    ],
+  },
   editor: lexicalEditor(),
   secret: process.env.PAYLOAD_SECRET || '',
   typescript: {
