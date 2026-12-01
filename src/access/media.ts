@@ -158,10 +158,16 @@ const collectMediaIDs = async (req: PayloadRequest) => {
     findPublicationRows(req, 'hubs'),
     findPublicationRows(req, 'home', 'home'),
   ])
-  const registeredIDs = {
-    news: new Set(newsRegistry.map(({ documentID }) => documentID)),
-    projects: new Set(projectRegistry.map(({ documentID }) => documentID)),
-    hubs: new Set(hubRegistry.map(({ documentID }) => documentID)),
+  const registeredEnglishIDs = {
+    news: new Set(
+      newsRegistry.filter(({ locale }) => locale === 'en').map(({ documentID }) => documentID),
+    ),
+    projects: new Set(
+      projectRegistry.filter(({ locale }) => locale === 'en').map(({ documentID }) => documentID),
+    ),
+    hubs: new Set(
+      hubRegistry.filter(({ locale }) => locale === 'en').map(({ documentID }) => documentID),
+    ),
   }
 
   let page = 1
@@ -209,23 +215,24 @@ const collectMediaIDs = async (req: PayloadRequest) => {
         : null
 
     for (const doc of news.docs) {
-      if (!registeredIDs.news.has(String(doc.id))) {
+      if (!registeredEnglishIDs.news.has(String(doc.id))) {
         relationIDs(doc.cover).forEach((id) => ids.add(id))
       }
     }
     for (const doc of projects.docs) {
-      if (!registeredIDs.projects.has(String(doc.id))) {
+      if (!registeredEnglishIDs.projects.has(String(doc.id))) {
         relationIDs(doc.cover).forEach((id) => ids.add(id))
         relationIDs(doc.gallery).forEach((id) => ids.add(id))
       }
     }
     for (const doc of hubs.docs) {
-      if (!registeredIDs.hubs.has(String(doc.id))) {
+      if (!registeredEnglishIDs.hubs.has(String(doc.id))) {
         relationIDs(doc.image).forEach((id) => ids.add(id))
       }
     }
 
-    if (homeRegistry.length === 0 && home?._status === 'published') {
+    const hasEnglishHomeRegistry = homeRegistry.some(({ locale }) => locale === 'en')
+    if (!hasEnglishHomeRegistry && home?._status === 'published') {
       const homeData = home as unknown as {
         hero?: { image?: unknown }
         seo?: { image?: unknown }
@@ -389,9 +396,13 @@ const hasRegisteredMediaReference = async (
     }
   }
 
+  const allHomeRows = await findPublicationRows(req, 'home', 'home')
   const homeRows = includeDrafts
-    ? await findPublicationRows(req, 'home', 'home')
-    : await findPublishedPublicationRows(req, 'home')
+    ? allHomeRows
+    : allHomeRows.filter(
+        ({ publishedVersionID }) =>
+          publishedVersionID !== null && publishedVersionID !== undefined,
+      )
   for (const row of homeRows) {
     const versionIDs = [
       row.publishedVersionID,
@@ -411,7 +422,10 @@ const hasRegisteredMediaReference = async (
     }
   }
 
-  return homeRows.length === 0 && hasHomeReference(req, id, false, true)
+  return (
+    !allHomeRows.some(({ locale }) => locale === 'en') &&
+    hasHomeReference(req, id, false, true)
+  )
 }
 
 const isPublishedMediaReference = async (req: PayloadRequest, id: MediaID) => {
